@@ -104,4 +104,4 @@ const handler=async(req,res)=>{
 };
 const server=http.createServer(handler);
 if(require.main===module)server.listen(PORT,()=>console.log('Long Tail Agent on http://localhost:'+PORT+' mode='+(KEY?'live':'demo')));
-module.exports={analyze,server,handler,solanaMintCheck};
+module.exports=handler; module.exports.analyze=analyze; module.exports.server=server; module.exports.handler=handler; module.exports.solanaMintCheck=solanaMintCheck;
