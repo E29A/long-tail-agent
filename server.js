@@ -1,16 +1,46 @@
 const http=require('http'),fs=require('fs'),path=require('path');
 const {scoreToken,exitTest}=require('./lib');
 const PORT=process.env.PORT||8787;
-const KEY=process.env.COINGECKO_API_KEY||'';
-const PLAN=(process.env.COINGECKO_PLAN||'pro').toLowerCase();
-const BASE=PLAN==='demo'?'https://api.coingecko.com/api/v3':'https://pro-api.coingecko.com/api/v3';
-const HDR=PLAN==='demo'?'x-cg-demo-api-key':'x-cg-pro-api-key';
+// Tier detection per coingecko-api skill: pro key -> pro base + x-cg-pro-api-key,
+// demo key -> demo base + x-cg-demo-api-key, none -> keyless demo base (stricter limits).
+const PRO_KEY=process.env.COINGECKO_PRO_API_KEY||'';
+const DEMO_KEY=process.env.COINGECKO_API_KEY||process.env.COINGECKO_DEMO_API_KEY||'';
+const TIER=PRO_KEY?'pro':DEMO_KEY?'demo':'keyless';
+const BASE=TIER==='pro'?'https://pro-api.coingecko.com/api/v3':'https://api.coingecko.com/api/v3';
+const HDR=TIER==='pro'?'x-cg-pro-api-key':'x-cg-demo-api-key';
+const KEY=PRO_KEY||DEMO_KEY;
+const HELIUS_KEY=process.env.HELIUS_API_KEY||'';
+const SOLANA_RPC=process.env.SOLANA_RPC_URL||'https://api.mainnet-beta.solana.com';
 const cache=new Map();
 async function cg(p){
   const hit=cache.get(p); if(hit&&Date.now()-hit.at<60000)return hit.data;
-  const r=await fetch(BASE+p,{headers:{[HDR]:KEY,accept:'application/json'}});
+  const headers={accept:'application/json'}; if(KEY)headers[HDR]=KEY;
+  let r=await fetch(BASE+p,{headers});
+  if(!r.ok&&TIER==='pro'){
+    // Skill fallback: pro-tier restriction (401/10005) -> retry demo base, demo key or keyless.
+    const h2={accept:'application/json'}; if(DEMO_KEY)h2['x-cg-demo-api-key']=DEMO_KEY;
+    const r2=await fetch('https://api.coingecko.com/api/v3'+p,{headers:h2});
+    if(r2.ok)r=r2;
+  }
   if(!r.ok)throw new Error('CoinGecko '+r.status+' on '+p);
   const data=await r.json(); cache.set(p,{at:Date.now(),data}); return data;
+}
+// Solana cross-check: read the mint account directly. SPL mint layout:
+// mintAuthority COption at bytes 0-35, freezeAuthority COption at 46-81.
+// Uses Helius RPC when HELIUS_API_KEY is set, else public RPC. Read-only, fail-soft.
+async function solanaMintCheck(addr){
+  try{
+    const url=HELIUS_KEY?`https://mainnet.helius-rpc.com/?api-key=${HELIUS_KEY}`:SOLANA_RPC;
+    const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'getAccountInfo',params:[addr,{encoding:'base64'}]})});
+    if(!r.ok)return null;
+    const j=await r.json(); const v=j.result&&j.result.value;
+    if(!v||!v.data)return null;
+    const buf=Buffer.from(v.data[0],'base64');
+    if(buf.length<82)return null;
+    return{mintAuthority:buf.readUInt32LE(0)===1,freezeAuthority:buf.readUInt32LE(46)===1,
+      source:HELIUS_KEY?'Helius RPC getAccountInfo':'Solana public RPC getAccountInfo'};
+  }catch(e){return null}
 }
 const S=(endpoint)=>({endpoint,url:'https://docs.coingecko.com/reference/onchain-networks-token-info'});
 function sources(addr){return{
@@ -47,8 +77,12 @@ async function analyze(addr){
     t=DEMO[addr]||{...DEMO['DEMOthin1111111111111111111111111111111111'],name:'Sample token (demo mode)',symbol:'DEMO'};
   }
   t.address=addr; t.sources=sources(addr);
+  // On-chain authority cross-check overrides aggregator flags when available.
+  const mintCheck=mode==='live'?await solanaMintCheck(addr):null;
+  if(mintCheck){t.mintAuthority=mintCheck.mintAuthority;t.freezeAuthority=mintCheck.freezeAuthority;
+    t.sources.info={endpoint:mintCheck.source,url:'https://solana.com/docs/rpc/http/getaccountinfo'}}
   const r=scoreToken(t);
-  return {mode,fetchedAt:new Date().toISOString(),token:t,...r,exitTest:exitTest(t.liquidityUsd),
+  return {mode,tier:TIER,solanaCheck:mintCheck,fetchedAt:new Date().toISOString(),token:t,...r,exitTest:exitTest(t.liquidityUsd),
     attribution:'Data by CoinGecko API'};
 }
 const server=http.createServer(async(req,res)=>{
@@ -67,4 +101,4 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(200,{'content-type':fp.endsWith('.js')?'text/javascript':'text/html'});res.end(d)});
 });
 if(require.main===module)server.listen(PORT,()=>console.log('Long Tail Agent on http://localhost:'+PORT+' mode='+(KEY?'live':'demo')));
-module.exports={analyze,server};
+module.exports={analyze,server,solanaMintCheck};

@@ -43,3 +43,7 @@ Score /100, six weighted factors, each explained in the UI: liquidity depth (25)
 ## Screenshots
 
 _TODO before submission: 2–4 screenshots (verdict+memo, exit test, watchlist re-check)._
+
+## Framework choice
+
+Deliberately no agent framework (ElizaOS / SendAI solana-agent-kit / etc.): this agent is **read-only** — it never holds a wallet, signs, or trades, so a signing framework would add attack surface for zero benefit. Node stdlib only, deterministic scoring, every figure cited. Solana usage is real on-chain reads: the mint account is fetched via `getAccountInfo` (Helius RPC if `HELIUS_API_KEY` is set, else public RPC) and mint/freeze authority is parsed from the SPL mint layout, cross-checking the aggregator flags. CoinGecko tier is auto-detected from the key present (pro vs demo base URL + header), with demo-base fallback on pro-tier restriction errors.
