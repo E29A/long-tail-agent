@@ -4,23 +4,25 @@ const PORT=process.env.PORT||8787;
 // Tier detection per coingecko-api skill: pro key -> pro base + x-cg-pro-api-key,
 // demo key -> demo base + x-cg-demo-api-key, none -> keyless demo base (stricter limits).
 const PRO_KEY=process.env.COINGECKO_PRO_API_KEY||'';
-const DEMO_KEY=process.env.COINGECKO_API_KEY||process.env.COINGECKO_DEMO_API_KEY||'';
-const TIER=PRO_KEY?'pro':DEMO_KEY?'demo':'keyless';
-const BASE=TIER==='pro'?'https://pro-api.coingecko.com/api/v3':'https://api.coingecko.com/api/v3';
-const HDR=TIER==='pro'?'x-cg-pro-api-key':'x-cg-demo-api-key';
-const KEY=PRO_KEY||DEMO_KEY;
+// COINGECKO_API_KEY may hold an Analyst (pro-tier) or Demo key: try pro base
+// first, fall back to demo base with the same key (see cg()).
+const API_KEY=process.env.COINGECKO_API_KEY||process.env.COINGECKO_DEMO_API_KEY||'';
+const KEY=PRO_KEY||API_KEY;
+const TIER=KEY?'keyed':'keyless';
 const HELIUS_KEY=process.env.HELIUS_API_KEY||'';
 const SOLANA_RPC=process.env.SOLANA_RPC_URL||'https://api.mainnet-beta.solana.com';
 const cache=new Map();
 async function cg(p){
   const hit=cache.get(p); if(hit&&Date.now()-hit.at<60000)return hit.data;
-  const headers={accept:'application/json'}; if(KEY)headers[HDR]=KEY;
-  let r=await fetch(BASE+p,{headers});
-  if(!r.ok&&TIER==='pro'){
-    // Skill fallback: pro-tier restriction (401/10005) -> retry demo base, demo key or keyless.
-    const h2={accept:'application/json'}; if(DEMO_KEY)h2['x-cg-demo-api-key']=DEMO_KEY;
-    const r2=await fetch('https://api.coingecko.com/api/v3'+p,{headers:h2});
-    if(r2.ok)r=r2;
+  const attempts=KEY?[
+    ['https://pro-api.coingecko.com/api/v3','x-cg-pro-api-key'],
+    ['https://api.coingecko.com/api/v3','x-cg-demo-api-key']]
+    :[['https://api.coingecko.com/api/v3',null]];
+  let r=null;
+  for(const[base,hdr]of attempts){
+    const headers={accept:'application/json'}; if(hdr)headers[hdr]=KEY;
+    r=await fetch(base+p,{headers});
+    if(r.ok)break;
   }
   if(!r.ok)throw new Error('CoinGecko '+r.status+' on '+p);
   const data=await r.json(); cache.set(p,{at:Date.now(),data}); return data;
@@ -85,7 +87,7 @@ async function analyze(addr){
   return {mode,tier:TIER,solanaCheck:mintCheck,fetchedAt:new Date().toISOString(),token:t,...r,exitTest:exitTest(t.liquidityUsd),
     attribution:'Data by CoinGecko API'};
 }
-const server=http.createServer(async(req,res)=>{
+const handler=async(req,res)=>{
   const u=new URL(req.url,'http://x');
   if(u.pathname==='/api/analyze'){
     const addr=(u.searchParams.get('address')||'').trim();
@@ -99,6 +101,7 @@ const server=http.createServer(async(req,res)=>{
   const fp=path.join(__dirname,'public',path.basename(file));
   fs.readFile(fp,(e,d)=>{if(e){res.writeHead(404);return res.end('not found')}
     res.writeHead(200,{'content-type':fp.endsWith('.js')?'text/javascript':'text/html'});res.end(d)});
-});
+};
+const server=http.createServer(handler);
 if(require.main===module)server.listen(PORT,()=>console.log('Long Tail Agent on http://localhost:'+PORT+' mode='+(KEY?'live':'demo')));
-module.exports={analyze,server,solanaMintCheck};
+module.exports={analyze,server,handler,solanaMintCheck};
