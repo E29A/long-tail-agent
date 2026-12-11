@@ -38,11 +38,19 @@ The subject is Solana onchain markets: SPL token mints, DEX pool reserves, holde
 
 ## Methodology (heuristic screen, not an audit)
 
-Score /100, six weighted factors, each explained in the UI: liquidity depth (25), liquidity/FDV (20), top-10 holder concentration (20), oldest pool age (15), volume/liquidity sanity (10), mint/freeze authority (10). Verdict line first: SOLID SCREEN / CAUTION / RISKY / AVOID. The exit test is a constant-product approximation against current reserves — a screen, not a quote. Volume can be wash-traded; the model says so in the UI.
+Score /100, six weighted factors, each explained in the UI: liquidity depth (25), liquidity/FDV (20), top-10 holder concentration (20), pool age / market maturity (15), volume/liquidity sanity (10), mint/freeze authority (10). Verdict line first: SOLID SCREEN / CAUTION / RISKY / AVOID. The exit test is a constant-product approximation against current reserves — a screen, not a quote. Volume can be wash-traded; the model says so in the UI.
+
+Established-market adjustment: for tokens with deep absolute liquidity (≥$10M), real turnover (≥$1M/day) and a broad holder base, ratio and top-pool-age readings are floored by absolute depth — a major stablecoin's FDV dwarfs any single DEX reserve, and its oldest *top* pool may be a recently created pair. An aggregator honeypot flag contradicted by deep two-way volume is reported as unverified instead of zeroing the authority factor; on thin tokens the same flag still zeroes it. Live check after this fix: USDC 82/100 SOLID SCREEN (was 52 RISKY), a brand-new thin launch 8/100 AVOID.
 
 ## Screenshots
 
-_TODO before submission: 2–4 screenshots (verdict+memo, exit test, watchlist re-check)._
+Live app, live CoinGecko data:
+
+![USDC — SOLID SCREEN 82/100 with sourced memo and exit test](screenshots/01-usdc-solid-screen.png)
+
+![Thin new launch — AVOID 8/100, honeypot flag and exit test](screenshots/02-thin-token-avoid.png)
+
+![Wrapped SOL](screenshots/03-wrapped-sol.png)
 
 ## Framework choice
 

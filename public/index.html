@@ -53,5 +53,6 @@ async function recheck(){const w=getW();for(const x of w){
  const r=await fetch('/api/analyze?address='+x.address);const d=await r.json();
  if(r.ok){x.prev=x.score;x.score=d.score;x.at=d.fetchedAt;x.symbol=d.token.symbol}}setW(w);
  alert('Re-checked. '+(w.map(x=>x.symbol+' '+(x.prev??x.score)+'→'+x.score).join(', ')||'watchlist empty'))}
+const q=new URLSearchParams(location.search);if(q.get('address'))addr.value=q.get('address');
 renderW();run();
 </script></body></html>
