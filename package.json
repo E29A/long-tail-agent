@@ -1,0 +1,7 @@
+{
+  "name": "long-tail-agent",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {"start": "node server.js", "test": "node test/lib.test.js"},
+  "engines": {"node": ">=18"}
+}

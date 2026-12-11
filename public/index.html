@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Long Tail Agent — Solana Token Due Diligence</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e8ecf8;margin:0;padding:24px;max-width:920px;margin-inline:auto}
+h1{font-size:28px} .sub{color:#9fb0d8} input{width:100%;padding:12px;border-radius:10px;border:1px solid #334;background:#131a33;color:#fff;box-sizing:border-box}
+button{padding:11px 18px;border:0;border-radius:10px;background:#7cf29c;color:#06280f;font-weight:700;cursor:pointer;margin:8px 8px 0 0}
+button.ghost{background:#1c2747;color:#dbe4ff}.card{background:#121a33;border:1px solid #26325c;border-radius:16px;padding:18px;margin-top:16px}
+.score{font-size:56px;font-weight:800}.verdict{font-size:20px;font-weight:700;letter-spacing:1px}
+.bar{height:8px;background:#26325c;border-radius:99px}.bar i{display:block;height:100%;background:#7cf29c;border-radius:99px}
+.row{display:grid;grid-template-columns:1fr auto;gap:6px;padding:10px 0;border-bottom:1px solid #223}
+small{color:#9fb0d8}a{color:#8fd3ff}.flag{color:#ffb3b3}table{width:100%;border-collapse:collapse}td,th{padding:8px;text-align:left;border-bottom:1px solid #223}
+.badge{display:inline-block;padding:3px 9px;border-radius:99px;background:#26325c;font-size:12px}
+</style></head><body>
+<h1>Long Tail Agent</h1>
+<p class="sub">Solana token due-diligence agent. Paste a mint address — every figure in the memo links back to the CoinGecko endpoint it came from. <span class="badge" id="mode">checking mode…</span></p>
+<input id="addr" placeholder="Solana mint address, e.g. So11111111111111111111111111111111111111112" value="So11111111111111111111111111111111111111112">
+<button onclick="run()">Run due diligence</button>
+<button class="ghost" onclick="preset('DEMOthin1111111111111111111111111111111111')">Try a thin-launch sample</button>
+<button class="ghost" onclick="watch()">Add to watchlist</button>
+<div id="out"></div>
+<div class="card"><h3>Watchlist — agent re-check loop</h3><div id="watchlist"><small>Empty. Add a token and re-check it later; score changes are logged here.</small></div>
+<button class="ghost" onclick="recheck()">Re-check all</button></div>
+<p><small>Data by CoinGecko API · Solana onchain data · Heuristic screen, not financial advice or an audit.</small></p>
+<script>
+let last=null;
+fetch('/api/health').then(r=>r.json()).then(h=>mode.textContent=h.mode==='live'?'LIVE CoinGecko data':'DEMO sample data — set COINGECKO_API_KEY for live');
+function preset(a){addr.value=a;run()}
+async function run(){
+ out.innerHTML='<div class="card">Agent fetching CoinGecko onchain data…</div>';
+ const r=await fetch('/api/analyze?address='+encodeURIComponent(addr.value.trim()));
+ const d=await r.json(); if(!r.ok){out.innerHTML='<div class="card flag">'+d.error+'</div>';return}
+ last=d; const t=d.token;
+ out.innerHTML=`<div class="card">
+  <div class="verdict">${d.verdict} — ${t.name} (${t.symbol})</div>
+  <div class="score">${d.score}<small style="font-size:20px">/100</small></div>
+  <small>${d.mode==='demo'?'DEMO sample figures':'Live figures'} · fetched ${d.fetchedAt} · price $${t.priceUsd} · GT Score ${t.gtScore??'n/a'} · ${d.attribution}</small>
+  ${d.flags.map(f=>'<p class="flag">⚠ '+f+'</p>').join('')}
+  <h3>Memo — every figure, sourced</h3>
+  ${d.factors.map(f=>`<div class="row"><div><b>${f.label}</b>: ${f.display}<br><small>${f.why}<br>Source: <a href="${f.source.url}" target="_blank">${f.source.endpoint}</a></small>
+   <div class="bar"><i style="width:${f.points/f.weight*100}%"></i></div></div><div>${f.points}/${f.weight}</div></div>`).join('')}
+  <h3>Exit test — what selling actually costs</h3>
+  <table><tr><th>Sell size</th><th>You receive ≈</th><th>Slippage</th></tr>
+  ${d.exitTest.map(e=>`<tr><td>$${e.size.toLocaleString()}</td><td>$${e.received.toLocaleString()}</td><td>${e.slippagePct}%</td></tr>`).join('')}</table>
+  <small>Constant-product approximation against current pool liquidity. A screen, not a quote.</small></div>`;
+}
+function getW(){return JSON.parse(localStorage.getItem('lta-watch')||'[]')}
+function setW(w){localStorage.setItem('lta-watch',JSON.stringify(w));renderW()}
+function watch(){if(!last)return alert('Run an analysis first');
+ const w=getW().filter(x=>x.address!==last.token.address);
+ w.push({address:last.token.address,symbol:last.token.symbol,score:last.score,at:last.fetchedAt});setW(w)}
+function renderW(){const w=getW();watchlist.innerHTML=w.length?w.map(x=>`<div class="row"><span>${x.symbol} <small>${x.address.slice(0,8)}…</small></span><span>${x.score}/100 <small>${x.at.slice(0,16).replace('T',' ')}</small></span></div>`).join(''):'<small>Empty.</small>'}
+async function recheck(){const w=getW();for(const x of w){
+ const r=await fetch('/api/analyze?address='+x.address);const d=await r.json();
+ if(r.ok){x.prev=x.score;x.score=d.score;x.at=d.fetchedAt;x.symbol=d.token.symbol}}setW(w);
+ alert('Re-checked. '+(w.map(x=>x.symbol+' '+(x.prev??x.score)+'→'+x.score).join(', ')||'watchlist empty'))}
+renderW();run();
+</script></body></html>
